@@ -1,9 +1,36 @@
 import datetime
+import math
 from typing import Any, Mapping, Optional
 import yfinance as yf
 
 from funance_data.store.document import Document
 from funance_data.store.store import Store
+
+
+def _null_nonfinite(value: Any) -> Any:
+    """
+    Replace inf, -inf, and NaN with None.
+
+    Elasticsearch float fields reject non-finite values. yfinance sometimes
+    returns those as floats and sometimes as strings such as ``"Infinity"``.
+    """
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        return value
+    if isinstance(value, str):
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+        if not math.isfinite(number):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {key: _null_nonfinite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_null_nonfinite(item) for item in value]
+    return value
 
 
 class TickerInfo(Document):
@@ -100,7 +127,7 @@ class TickerInfoStore(Store[TickerInfo]):
             if latest_delta < datetime.timedelta(days=1):
                 return latest
 
-        info = self._ticker.info
+        info = _null_nonfinite(self._ticker.info)
         date_string = today.strftime("%Y-%m-%d")
         d = TickerInfo.decode(
             {
